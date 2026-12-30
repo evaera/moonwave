@@ -13,6 +13,11 @@ import {
   useEffect,
   useState,
 } from "react"
+import {
+  apiTableOfContents,
+  groupApiMembers,
+  sectionNames,
+} from "../apiCategories.js"
 import Admonition from "./Admonition.js"
 import Badge from "./Badge.js"
 import ClassMember from "./ClassMember.js"
@@ -23,22 +28,11 @@ import Markdown from "./Markdown.js"
 import styles from "./styles.module.css"
 import Tag from "./Tag.js"
 
-const SECTIONS = [
-  {
-    name: "types",
-    component: LuaTypeDef,
-  },
-  {
-    name: "properties",
-    component: LuaProp,
-  },
-  {
-    name: "functions",
-    component: LuaFunction,
-  },
-]
-
-const capitalize = (text) => text[0].toUpperCase() + text.substring(1)
+const components = {
+  types: LuaTypeDef,
+  properties: LuaProp,
+  functions: LuaFunction,
+}
 
 const breakCapitalWords = (text) =>
   text
@@ -47,37 +41,53 @@ const breakCapitalWords = (text) =>
     .split(" ")
 
 const ClassSection = ({
-  luaClass,
+  luaClassName,
   section,
-  filter,
-  component: Component,
   sourceUrl,
   extraTypes,
+  skipMembers,
 }) => {
-  const members = luaClass[section].filter(filter || (() => true))
-
-  if (members.length < 1) {
-    return null
-  }
-
+  const Component = components[section.id]
+  const rendered = new Set(skipMembers)
   return (
     <>
-      <Heading as="h2" id={section}>
-        {capitalize(section)}
+      <Heading as="h2" id={section.id}>
+        {section.label}
       </Heading>
-      {members.map((member, key) => (
-        <ClassMember
-          key={key}
-          luaClassName={luaClass.name}
-          {...member}
-          sourceUrl={sourceUrl}
-        >
-          <Component
-            luaClassName={luaClass.name}
-            {...member}
-            extraTypes={extraTypes.get(member)}
-          />
-        </ClassMember>
+      {section.groups.map((group) => (
+        <React.Fragment key={group.id || ""}>
+          {group.id && (
+            <Heading as="h3" id={group.id}>
+              {group.label}
+            </Heading>
+          )}
+          {group.members.map((member, key) => {
+            // A multiply tagged member or inlined type already has its own target.
+            if (rendered.has(member)) {
+              return (
+                <p key={key}>
+                  <a href={`#${member.name}`}>{member.name}</a>
+                </p>
+              )
+            }
+            rendered.add(member)
+            return (
+              <ClassMember
+                key={key}
+                luaClassName={luaClassName}
+                {...member}
+                headingLevel={group.id ? "h4" : "h3"}
+                sourceUrl={sourceUrl}
+              >
+                <Component
+                  luaClassName={luaClassName}
+                  {...member}
+                  extraTypes={extraTypes.get(member)}
+                />
+              </ClassMember>
+            )
+          })}
+        </React.Fragment>
       ))}
     </>
   )
@@ -124,16 +134,13 @@ export default function LuaClass({
   luaClass: rawLuaClass,
   sidebarClassNames,
   typeLinks,
-  tocData,
   options,
 }) {
   const [showPrivate, setShowPrivate] = useState(false)
   const [alreadyScrolledIntoView, setAlreadyScrolledIntoView] = useState(false)
-  const anyPrivateMembers = !!tocData.find((item) => item.private)
-
-  if (!showPrivate) {
-    tocData = tocData.filter((item) => !item.private)
-  }
+  const anyPrivateMembers = sectionNames.some((section) =>
+    rawLuaClass[section].some((member) => member.private && !member.ignore)
+  )
 
   useEffect(() => {
     setShowPrivate(localStorage.getItem("showPrivate") ? true : false)
@@ -144,15 +151,23 @@ export default function LuaClass({
 
     const hash = window.location.hash.slice(1)
 
-    if (!hash) return
+    if (!hash || document.getElementById(hash)) return
 
-    outer: for (const { name: sectionName } of SECTIONS) {
-      for (const member of rawLuaClass[sectionName]) {
-        if (member.name === hash) {
-          setShowPrivate(true)
-          break outer
-        }
-      }
+    // A link to a private-only category should reveal it just like a private member.
+    const privateMembers = Object.fromEntries(
+      sectionNames.map((section) => [
+        section,
+        rawLuaClass[section].filter((member) => member.private && !member.ignore),
+      ])
+    )
+    const sections = groupApiMembers(
+      rawLuaClass,
+      privateMembers,
+      options.apiCategories
+    )
+    const privateToc = apiTableOfContents(rawLuaClass.name, sections)
+    if (privateToc.some((item) => item.id === hash)) {
+      setShowPrivate(true)
     }
   }, [])
 
@@ -175,8 +190,8 @@ export default function LuaClass({
   const luaClass = { ...rawLuaClass }
 
   // Sort LuaClass body members
-  SECTIONS.forEach((section) => {
-    luaClass[section.name] = rawLuaClass[section.name]
+  sectionNames.forEach((section) => {
+    luaClass[section] = rawLuaClass[section]
       .filter((member) => !member.ignore)
       .filter((member) => !member.private || showPrivate)
       .sort((memberA, memberB) => {
@@ -237,6 +252,8 @@ export default function LuaClass({
     skipMembers.add(type)
   }
 
+  const sections = groupApiMembers(rawLuaClass, luaClass, options.apiCategories)
+  const tocData = apiTableOfContents(luaClass.name, sections)
   const windowSize = useWindowSize()
 
   const tocMinHeadingLevel = 2 // Must be between 2 and 6 and lower or equal to the max value.
@@ -354,14 +371,13 @@ export default function LuaClass({
                           <Markdown content={luaClass.desc} />
                         </header>
 
-                        {SECTIONS.map((section) => (
+                        {sections.map((section) => (
                           <ClassSection
-                            key={section.name}
-                            luaClass={luaClass}
-                            section={section.name}
-                            component={section.component}
+                            key={section.id}
+                            luaClassName={luaClass.name}
+                            section={section}
                             sourceUrl={options.sourceUrl}
-                            filter={(member) => !skipMembers.has(member)}
+                            skipMembers={skipMembers}
                             extraTypes={extraTypes}
                           />
                         ))}

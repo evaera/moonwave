@@ -21,11 +21,12 @@ export default function ClassMember({
   source,
   sourceUrl,
   luaClassName,
+  headingLevel = "h3",
 }) {
   return (
     <>
       <div className={styles.divider} />
-      <Heading as="h3" id={name}>
+      <Heading as={headingLevel} id={name}>
         {name === "__iter" ? (
           <span
             style={{

@@ -9,9 +9,6 @@ const capitalize = (text) => text[0].toUpperCase() + text.substring(1)
 const breakCapitalWordsZeroWidth = (text) =>
   text.replace(/([A-Z])/g, "\u200B$1") // Adds a zero-width space before each capital letter. This way, the css word-break: break-word; rule can apply correctly
 
-const getFunctionCallOperator = (type) =>
-  type === "static" ? "." : type === "method" ? ":" : ""
-
 const mapLinksByName = (nameSet, items) =>
   items.map((name) => {
     if (!nameSet.has(name)) {
@@ -26,27 +23,6 @@ const mapLinksByName = (nameSet, items) =>
       label: breakCapitalWordsZeroWidth(name),
     }
   })
-
-function flattenTOC(toc) {
-  const flat = []
-
-  const iterate = (list) => {
-    for (const item of list) {
-      flat.push({
-        ...item,
-        children: undefined,
-      })
-
-      if (item.children) {
-        iterate(item.children)
-      }
-    }
-  }
-
-  iterate(toc)
-
-  return flat
-}
 
 function parseSimpleClassOrder(content, classOrder, nameSet) {
   const listedLinks = mapLinksByName(nameSet, classOrder)
@@ -217,85 +193,6 @@ function processNestedItems(items, nameSet, filteredContent, listedNames) {
   })
 
   return result
-}
-
-function parseApiCategories(luaClass, apiCategories) {
-  const tocData = []
-
-  // Loop through each member type of a LuaClass and check if it has any tagged children. If the tags match any tag provided by the user with the apiCategories config option, add it to it's own subheading in the table of contents
-  const SECTIONS = ["types", "properties", "functions"]
-  SECTIONS.forEach((section) => {
-    const tagSet = new Set(
-      luaClass[section]
-        .filter((member) => !member.ignore)
-        .filter((member) => member.tags)
-        .flatMap((member) => member.tags)
-    )
-
-    const sectionChildren = []
-
-    for (const category of apiCategories) {
-      if (!tagSet.has(category)) {
-        continue
-      }
-
-      const apiCategoryChild = []
-
-      apiCategoryChild.push({
-        value: capitalize(category),
-        id: category,
-        level: 3,
-        children: luaClass[section]
-          .filter((member) => !member.ignore)
-          .filter((member) => member.tags && member.tags.includes(category))
-          .map((member) => {
-            return {
-              value:
-                member.name === "__call"
-                  ? luaClass.name + "()"
-                  : getFunctionCallOperator(member.function_type) + member.name,
-              id: member.name,
-              children: [],
-              level: 4,
-              private: member.private,
-            }
-          })
-          .sort((childA, childB) => childA.value.localeCompare(childB.value)),
-      })
-
-      sectionChildren.push(...apiCategoryChild)
-    }
-
-    const baseCategories = luaClass[section]
-      .filter((member) => !member.ignore)
-      .filter(
-        (member) =>
-          !member.tags ||
-          !member.tags.some((tag) => apiCategories.includes(tag))
-      )
-      .map((member) => ({
-        value:
-          member.name === "__call"
-            ? luaClass.name + "()"
-            : getFunctionCallOperator(member.function_type) + member.name,
-        id: member.name,
-        children: [],
-        level: 3,
-        private: member.private,
-      }))
-      .sort((childA, childB) => childA.value.localeCompare(childB.value))
-
-    sectionChildren.push(...baseCategories)
-
-    tocData.push({
-      value: capitalize(section),
-      id: section,
-      children: sectionChildren,
-      level: 2,
-    })
-  })
-
-  return [...tocData]
 }
 
 async function generateTypeLinks(nameSet, luaClasses, baseUrl) {
@@ -558,15 +455,6 @@ export default (context, options) => ({
         JSON.stringify(luaClass)
       )
 
-      const tocDataOrdered = parseApiCategories(luaClass, apiCategories).filter(
-        (element) => element.children.length > 0
-      )
-
-      const tocData = await createData(
-        `${luaClass.name}-toc.json`,
-        JSON.stringify(flattenTOC(tocDataOrdered))
-      )
-
       console.log(`Adding path /api/${luaClass.name}`)
 
       addRoute({
@@ -576,7 +464,6 @@ export default (context, options) => ({
           luaClass: apiDataPath,
           sidebarClassNames,
           typeLinks,
-          tocData,
           options: pluginOptions,
         },
         exact: true,

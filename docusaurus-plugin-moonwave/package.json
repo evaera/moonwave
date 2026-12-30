@@ -4,7 +4,7 @@
   "description": "Display your API docs generated from Moonwave in Docusaurus",
   "main": "src/index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test"
   },
   "author": "eryn L. K. <e@eryn.io>",
   "license": "MIT",
