@@ -197,6 +197,8 @@ apiCategories = [
 ]
 ```
 
+Categories appear as headings under each member section. If a member has several configured tags, its definition appears under the first matching category in configuration order; the other categories link to the same definition.
+
 ## Custom home page
 
 By default your project's README is used as the homepage. To use a custom homepage, simply set `enabled` to `true` in the `[home]` section:
